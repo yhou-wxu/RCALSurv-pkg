@@ -1,0 +1,29 @@
+Package: RCALSurv
+Type: Package
+Title: Regularized Calibrated Estimation for Causal Survival Analysis
+Version: 1.0
+Date: 2026-06-08
+Authors@R: c(
+    person("Wenfu", "Xu", role = c("aut", "cre"), email = "yh.wx@outlook.com"),
+    person("Yi", "Zhang", role = "aut"),
+    person("Zhiqiang", "Tan", role = "aut"))
+Description: Regularized calibrated estimation for causal inference with
+    time-to-event outcomes in observational studies, based on methods
+    described in Xu et al. (2026) <https://arxiv.org/abs/2605.15702>.
+License: GPL-3
+Encoding: UTF-8
+LazyData: true
+LazyDataCompression: xz
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.2
+Imports: glmnet, trust, RCAL, mvtnorm, tmvtnorm
+Depends: R (>= 3.6.0)
+Suggests: knitr, rmarkdown, testthat (>= 3.0.0)
+VignetteBuilder: knitr
+Config/testthat/edition: 3
+NeedsCompilation: no
+Packaged: 2026-06-08 15:36:10 UTC; yulihou
+Author: Wenfu Xu [aut, cre],
+  Yi Zhang [aut],
+  Zhiqiang Tan [aut]
+Maintainer: Wenfu Xu <yh.wx@outlook.com>

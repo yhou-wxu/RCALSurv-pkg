@@ -1,0 +1,525 @@
+---
+title: "An introduction to `RCALSurv`"
+author:
+  - Wenfu Xu
+  - Yi Zhang
+  - Zhiqiang Tan
+date: "`r format(Sys.time(), '%B %d, %Y')`"
+output:
+  pdf_document:
+    latex_engine: xelatex
+    fig_caption: yes
+    toc: yes
+    toc_depth: 3
+header-includes:
+    - \usepackage{setspace}\onehalfspacing
+vignette: >
+  %\VignetteIndexEntry{An introduction to RCALSurv}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r global-opts, include=FALSE, purl=FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment  = "#>",
+  eval     = TRUE
+)
+```
+
+## Introduction
+
+The R package **RCALSurv** implements the methods developed in Xu et al.
+(2026) for causal survival analysis with right-censored outcomes in a static
+observational setting. The package focuses on estimating treatment-specific
+survival probabilities
+$$
+S_{ak} = P\{U^{(a)} > u_k\}, \quad a \in \{0,1\},
+$$
+and a log hazard-ratio parameter $\breve{\theta}_{\mathrm{wBP}}$, defined as
+the solution to
+$$
+0 = \sum_{k=1}^K \frac{W_{1k}W_{0k}}
+{W_{1k}\exp(\theta) + W_{0k}}
+\{q_{1k} - q_{0k}\exp(\theta)\},
+$$
+where
+$$
+q_{ak} = P\{U^{(a)} = u_k \mid U^{(a)} \ge u_k\}, \quad a \in \{0,1\},
+$$
+are the discrete hazard probabilities and
+$$
+W_{ak} = E\!\left[P^{-1}(A=a \mid X)1\{A=a, Y \ge u_k\}\right]
+= E\{P(Y \ge u_k \mid A=a, X)\},
+$$
+for $a \in \{0,1\}$. Here $W_{ak}$ is the **risk-set weight** for group $a$ at
+time $u_k$, equal to the expected size of the weighted at-risk set. If the proportional hazard probabilities model
+$q_{1k} = \exp(\theta) q_{0k}$ holds for all $k$, then
+$\breve{\theta}_{\mathrm{wBP}}$ is equal to the common value $\theta$.
+
+The estimators in Xu et al. (2026) rely on several working models:
+
+- a **propensity score (PS) model** $\pi(X;\gamma)$ for $P(A=1 \mid X)$;
+- a **constant non-censoring probability (CCP) model**, which assumes the
+  non-censoring probabilities $P(C^{(a)} \ge u_j \mid C^{(a)} \ge u_{j-1},
+  X, A=a)$ are constant in $X$;
+- a **constant survival probability (CSP) model**, which assumes the
+  conditional event-free probabilities $P(U^{(a)} > u_j \mid U^{(a)} \ge
+  u_j, X)$ are constant in $X$; and
+- an **outcome regression (OR) model** $\mu_{ak}(X;\alpha_{ak})$ for
+  $P(U^{(a)} > u_k \mid X)$, either logistic or linear.
+
+For hazard-ratio estimation, a **risk-set OR model** $\nu_{ak}(X;\beta_{ak})$
+for $P(Y \ge u_k \mid A=a, X)$ is also used.
+
+There are two main estimation settings:
+
+- **Low-dimensional**: PS and OR models are fitted without regularization using
+  calibrated estimation. Survival probabilities are estimated through
+  `sv.nreg()`. The log hazard-ratio can be estimated through `hz.nreg()` for
+  the CAL and CAL.lin estimators, or through `hz.aipw.nreg()` for the
+  low-dimensional weighted-only RCw and augmented RCa estimators.
+- **High-dimensional**: PS and OR models are fitted using Lasso-regularized
+  calibrated estimation, with tuning parameters selected by cross-validation.
+  For survival probabilities this is done through `sv.regu()`. For the log
+  hazard-ratio, Xu et al. (2026) introduce two regularized methods; the package
+  recommends the second method implemented in `hz.aipw.regu()` because the
+  first method implemented in `hz.regu()` applies regularization at each time
+  period and is time consuming.
+
+The inference guarantees of the calibrated estimators depend on which models
+are correctly specified, and differ between the logistic-OR and linear-OR
+versions:
+
+- **CAL** (logistic OR): the point estimator is consistent if
+  PS and CCP models are both correctly specified; the variance estimator is
+  consistent whenever the PS model alone is correctly specified, regardless of
+  OR or CCP misspecification. This is termed *model-assisted inference*.
+- **CAL.lin** (linear OR): the same model-assisted guarantee
+  holds, and additionally the variance estimator is nonparametrically
+  consistent even when all models are misspecified, enabling *doubly robust
+  inference*: confidence intervals are asymptotically valid if either (i) PS
+  and CCP models are correctly specified, or (ii) CSP and OR models are
+  correctly specified.
+
+The regularized high-dimensional counterparts **RCAL** and **RCAL.lin**
+satisfy the same respective guarantees under suitable sparsity conditions. For
+the log hazard-ratio parameter, Xu et al. (2026) introduce two high-dimensional
+regularized calibrated methods: a first method implemented in `hz.regu()`,
+which is computationally expensive because it applies regularization at each
+time period, and a second method implemented in `hz.aipw.regu()`, which
+returns both the weighted-only estimator RCw and the augmented estimator RCa.
+
+
+## Statistical Setup
+
+Suppose that $\{(Y_i, \Delta_i, A_i, X_i): i = 1, \ldots, n\}$ are
+independent observations, where $Y = \min(U, C)$ is the observed time,
+$\Delta = 1\{U \le C\}$ is the event indicator, $A \in \{0,1\}$ is treatment,
+and $X$ is a vector of baseline covariates. For causal inference, let
+$(U^{(0)}, U^{(1)})$ be the potential survival times and
+$(C^{(0)}, C^{(1)})$ be the potential censoring times. We focus on
+discrete-time data and assume that there are discrete values
+$0 = u_0 < u_1 < \cdots < u_K < u_{K+1}$ such that
+$C^{(a)} \in \{u_0, u_1, \ldots, u_K\}$ and
+$U^{(a)} \in \{u_1, \ldots, u_K, u_{K+1}\}$ for $a = 0, 1$.
+
+Under no unmeasured confounding and non-informative censoring, the
+treatment-specific survival probabilities and hazard probabilities are
+identified from the observed data. 
+
+The package implements:
+
+- `sv.km()` for KM and weighted KM estimation of survival probabilities;
+- `sv.nreg()` and `sv.regu()` for calibrated AIPW estimation of survival
+  probabilities in low- and high-dimensional settings;
+- `hz.bp()` for BP and weighted BP estimation of the log hazard-ratio
+  parameter;
+- `hz.nreg()` for calibrated log hazard-ratio estimation in the
+  low-dimensional setting;
+- `hz.aipw.nreg()` for the weighted-only and augmented calibrated estimators
+  for the log hazard-ratio in the low-dimensional setting;
+- `hz.regu()` for the first, time-consuming regularized calibrated method for
+  high-dimensional log hazard-ratio estimation;
+- `hz.aipw.regu()` for the weighted-only RCw estimator and the augmented RCa
+  estimator from the second high-dimensional method.
+
+For lower-level model fitting, `glm.nreg()`, `glm.regu()`, and `glm.regu.cv()`
+fit the propensity score and outcome regression models used by the higher-level
+estimators.
+
+The main estimator-to-function mapping is:
+
+| Estimand | Xu et al. (2026) paper estimator | Package function |
+|---|---|---|
+| Survival probability | $\hat{S}_{\text{KM}}, \hat{S}_{\text{wKM}}$ | `sv.km()` |
+| Survival probability | $\hat{S}_{\text{CAL}}, \hat{S}_{\text{CAL, lin}}$ | `sv.nreg()` |
+| Survival probability | $\hat{S}_{\text{RCAL}}, \hat{S}_{\text{RCAL, lin}}$ | `sv.regu()` |
+| Log hazard-ratio | $\hat{\theta}_{\text{BP}}, \hat{\theta}_{\text{wBP}}$ | `hz.bp()` |
+| Log hazard-ratio | $\hat{\theta}_{\text{CAL}}, \hat{\theta}_{\text{CAL, lin}}$ | `hz.nreg()` |
+| Log hazard-ratio | $\hat{\theta}_{\text{RCw}}, \hat{\theta}_{\text{RCa}}$ (low-dimensional) | `hz.aipw.nreg()` |
+| Log hazard-ratio | $\hat{\theta}_{\text{RCAL}}, \hat{\theta}_{\text{RCAL, lin}}$ | `hz.regu()` |
+| Log hazard-ratio | $\hat{\theta}_{\text{RCw}}, \hat{\theta}_{\text{RCa}}$ | `hz.aipw.regu()` |
+
+
+## Data Used in This Vignette
+
+The package includes one simulated dataset, `simdata`, generated from the same
+data-generating mechanism as the simulation study in Section 7 of Xu et al. (2026).
+It contains $n = 1000$ observations and $p = 200$ baseline covariates.
+
+```{r setup-data, cache=TRUE}
+library(RCALSurv)
+data(simdata)
+dim(simdata)
+head(simdata[, 1:6])
+```
+
+The columns are:
+
+- `Y`: observed time on the discretized scale used in Section 7 of
+  Xu et al. (2026). Let $\tilde U$ and $\tilde C$ denote the continuous
+  latent event and censoring times, and let
+  $\tilde Y = \min(\tilde U, \tilde C)$. For events (`Delta = 1`), `Y` is
+  $\lceil 100\tilde Y\rceil$. Because $\tilde Y$ is continuous, the ceiling
+  operator maps $100\tilde Y$ to an integer-valued interval index
+  corresponding to intervals of length 0.01. For censored observations
+  (`Delta = 0`), `Y` is $\lceil 100\tilde Y\rceil + 0.5$. The $+0.5$ shift
+  distinguishes censored times from event times at the same discretized
+  integer value, as visible in the `head()` output above.
+- `Delta`: event indicator (1 = event, 0 = censored),
+- `A`: binary treatment indicator (1 = treated, 0 = control),
+- `X1` to `X200`: baseline covariates.
+
+For low-dimensional methods we use only the first 10 covariates, and for
+high-dimensional methods we use all 200 covariates. In both settings, the
+covariate matrix is standardized before model fitting.
+
+The high-dimensional examples use `speed_up = TRUE` so that the regularized
+weighted least-squares subproblems are solved through `glmnet`. This is the
+recommended setting for routine use with many covariates; the default
+`speed_up = FALSE` preserves compatibility with the original `RCAL` active-set
+implementation.
+
+
+## Low-Dimensional Workflow
+
+In the low-dimensional setting, Xu et al. (2026) compare calibrated estimators
+against unadjusted and weighted baselines. The low-dimensional calibrated
+estimators include CAL, based on a logistic OR model, and CAL.lin, based on a
+linear OR model.
+
+### Prepare Low-Dimensional Inputs
+
+```{r prep-low, cache=TRUE}
+yc <- simdata$Y
+yb <- simdata$Delta
+tr <- simdata$A
+x.low <- scale(as.matrix(simdata[, paste0("X", 1:10)]))
+# Evaluation times used for reporting survival probabilities
+eval.ti <- c(60, 90, 120)
+```
+
+### Survival Probabilities: KM, wKM, and CAL.lin
+
+We first compute the KM estimator separately by treatment group. This gives the
+unadjusted benchmark; it is consistent when the CSP model is correctly
+specified.
+
+```{r km-low, cache=TRUE}
+km1 <- sv.km(yc[tr == 1], yb[tr == 1])
+km0 <- sv.km(yc[tr == 0], yb[tr == 0])
+```
+
+To obtain the weighted KM benchmark, fit the propensity score model and use the
+inverse probability weights in `sv.km()`. Following Xu et al. (2026), the PS
+for wKM is fitted using maximum likelihood logistic regression
+(`loss = "ml"`). The
+weighted KM estimator is doubly robust: it is consistent if either (i) the PS
+and CCP models are both correctly specified, or (ii) the CSP model is correctly
+specified. Importantly, correct specification of the PS model alone does not
+guarantee consistency if the CCP model is misspecified. The model-robust
+variance returned by `sv.km()` is nonparametrically consistent when the fitted
+propensity score is treated as fixed (i.e., sampling variation in
+$\hat\gamma$ is ignored).
+
+```{r wkm-low, cache=TRUE, message=FALSE}
+ps.low <- glm.nreg(tr, x.low, loss = "ml")
+iw.low <- ifelse(tr == 1, 1 / ps.low$fit, 1 / (1 - ps.low$fit))
+
+wkm1 <- sv.km(yc[tr == 1], yb[tr == 1], iw = iw.low[tr == 1])
+wkm0 <- sv.km(yc[tr == 0], yb[tr == 0], iw = iw.low[tr == 0])
+```
+
+The CAL.lin estimator is obtained by setting `yloss = "gaus"` in `sv.nreg()`.
+It achieves **doubly robust inference**: the point estimator is consistent and
+the confidence interval is asymptotically valid if either (i) PS and CCP models
+are both correctly specified, or (ii) the CSP model is correctly specified. In
+particular, the variance estimator is nonparametrically consistent regardless
+of whether any model is correctly specified, correcting for the sampling
+variation in the estimated PS. By equation (36) in Xu et al. (2026), the
+point estimator of CAL.lin algebraically equals the wKM estimator when both
+use calibrated propensity scores. The key advantage of CAL.lin over wKM lies
+in the variance estimator (Proposition 5 in Xu et al. 2026), which further
+accounts for sampling variation in $\hat\gamma$, unlike the model-robust
+variance of wKM which treats $\hat\gamma$ as data-independent.
+
+```{r callin-low, cache=TRUE, message=FALSE}
+callin1 <- sv.nreg(yc, yb, tr, x.low, ploss = "cal", yloss = "gaus",
+                   eval.ti = eval.ti)
+callin0 <- sv.nreg(yc, yb, 1 - tr, x.low, ploss = "cal", yloss = "gaus",
+                   eval.ti = eval.ti)
+```
+
+The following helper extracts KM or wKM survival probabilities at selected
+times. This allows a direct comparison with the calibrated estimates.
+
+```{r surv-table-low, cache=TRUE}
+pick_surv <- function(out, times) {
+  idx <- sapply(times, function(t) which(out$tab[, "time"] >= t)[1])
+  out$tab.pr[idx, "surv.pr"]
+}
+pick_surv_evar <- function(out, times) {
+  idx <- sapply(times, function(t) which(out$tab[, "time"] >= t)[1])
+  out$tab.pr[idx, "surv.evar.r"]
+}
+make_ci <- function(est, evar) {
+  paste0("(", round(est - z * sqrt(evar), 3), ", ",
+         round(est + z * sqrt(evar), 3), ")")
+}
+
+z <- qnorm(0.975)
+surv_low <- data.frame(
+  Time     = rep(eval.ti, 3),
+  Method   = rep(c("KM", "wKM", "CAL.lin"), each = length(eval.ti)),
+  Estimate = round(c(
+    pick_surv(km1, eval.ti),
+    pick_surv(wkm1, eval.ti),
+    callin1$tab.pr[, "est"]
+  ), 3),
+  CI_95 = c(
+    make_ci(pick_surv(km1, eval.ti),   pick_surv_evar(km1, eval.ti)),
+    make_ci(pick_surv(wkm1, eval.ti),  pick_surv_evar(wkm1, eval.ti)),
+    make_ci(callin1$tab.pr[, "est"],   callin1$tab.pr[, "evar"])
+  )
+)
+print(surv_low, row.names = FALSE)
+```
+
+Here `CI_95` is the pointwise 95% confidence interval computed as the point
+estimate plus and minus 1.96 standard errors. For KM and wKM, the interval uses
+the variance returned by `sv.km()`; for CAL.lin, it uses the calibrated
+variance component `evar` returned by `sv.nreg()`, which accounts for
+estimating the calibrated propensity score.
+
+If a logistic outcome regression is desired instead, replace `yloss = "gaus"`
+by `yloss = "ml"` in `sv.nreg()`. That produces the CAL estimator (logistic
+OR). CAL achieves **model-assisted inference**: the point estimator is
+consistent when PS and CCP models are both correctly specified, and the
+variance estimator is consistent whenever the PS model alone is correctly
+specified, even if the OR or CCP model is misspecified. Unlike CAL.lin,
+however, its variance estimator is not nonparametrically consistent when the
+PS model is also misspecified.
+
+### Log Hazard-Ratio Estimation: BP, wBP, and CAL.lin
+
+For the log hazard-ratio parameter, the unadjusted BP and weighted BP (wBP)
+benchmarks are obtained from `hz.bp()`. The wBP estimator is consistent for
+$\breve\theta_{\mathrm{wBP}}$ when PS and CCP models are both correctly
+specified. Its model-robust variance (also returned by `hz.bp()`) is
+nonparametrically consistent only when sampling variation in the estimated
+PS is ignored.
+
+```{r hz-low, cache=TRUE, message=FALSE}
+bp.low <- hz.bp(yc, yb, tr)
+wbp.low <- hz.bp(yc, yb, tr, iw = iw.low)
+```
+
+The calibrated low-dimensional estimator highlighted here is CAL.lin. By
+equation (50) in Xu et al. (2026), the point estimate of CAL.lin equals the wBP
+estimator with calibrated propensity scores. The key advantage over wBP lies in
+the variance estimator, which accounts for sampling variation in $\hat\gamma$.
+CAL.lin achieves
+**doubly robust inference** for $\breve\theta_{\mathrm{wBP}}$: the point
+estimator is consistent and the confidence interval is valid if either (i) PS
+and CCP models are both correctly specified, or (ii) CSP and risk-set OR
+models are correctly specified. The variance estimator is nonparametrically
+consistent regardless of model specification, accounting for sampling
+variation in the estimated PS.
+
+```{r callin-hz-low, cache=TRUE, message=FALSE}
+callin.hz.low <- hz.nreg(yc, yb, tr, x.low, ploss = "cal", yloss = "gaus")
+```
+
+```{r hz-table-low, cache=TRUE}
+hz_low <- data.frame(
+  Method = c("BP", "wBP", "CAL.lin"),
+  Estimate = round(c(bp.low$est, wbp.low$est, callin.hz.low$est), 4),
+  SE = round(sqrt(c(bp.low$evar, wbp.low$evar, callin.hz.low$evar)), 4),
+  CI_95 = c(
+    make_ci(bp.low$est, bp.low$evar),
+    make_ci(wbp.low$est, wbp.low$evar),
+    make_ci(callin.hz.low$est, callin.hz.low$evar)
+  )
+)
+print(hz_low, row.names = FALSE)
+```
+
+The CAL estimator with logistic OR achieves **model-assisted inference**: the
+variance estimator is consistent whenever the PS model is correctly specified,
+even if the risk-set OR model is misspecified, but it is not nonparametrically
+consistent.
+
+```{r cal-hz-low, cache=TRUE, message=FALSE}
+cal.hz.low <- hz.nreg(yc, yb, tr, x.low, ploss = "cal", yloss = "ml")
+```
+
+The function `hz.aipw.nreg()` provides a complementary view: it returns both
+the IPW-type estimate (`est0`, analogous to wBP) and the AIPW estimate (`est`,
+analogous to CAL.lin) in a single call. Both use `yloss = "gaus"` (linear OR)
+by default.
+
+```{r aipw-hz-low, cache=TRUE, message=FALSE}
+out.aipw.low <- hz.aipw.nreg(yc, yb, tr, x.low, ploss = "cal",
+                              yloss = "gaus")
+```
+
+The combined low-dimensional comparison:
+
+```{r hz-table-low-all, cache=TRUE}
+hz_low_all <- data.frame(
+  Method = c("BP", "wBP", "CAL.lin", "CAL", "RCw", "RCa"),
+  Estimate = round(c(bp.low$est, wbp.low$est, callin.hz.low$est,
+                     cal.hz.low$est,
+                     out.aipw.low$est0, out.aipw.low$est), 4),
+  SE = round(sqrt(c(bp.low$evar, wbp.low$evar, callin.hz.low$evar,
+                    cal.hz.low$evar,
+                    out.aipw.low$evar0, out.aipw.low$evar)), 4)
+)
+print(hz_low_all, row.names = FALSE)
+```
+
+As discussed in Xu et al. (2026), RCa and CAL.lin give the same point estimate and
+variance estimate (both use `ploss = "cal"` and `yloss = "gaus"`). The RCw and
+RCa estimators also give the same point estimate; they differ only in their
+variance estimates.
+
+
+## High-Dimensional Workflow
+
+In the high-dimensional setting, all 200 covariates are used and regularization
+is required. Xu et al. (2026) emphasize regularized calibrated methods, especially
+RCAL.lin for survival probabilities and RCa for the log hazard-ratio
+parameter.
+
+### Prepare High-Dimensional Inputs
+
+```{r prep-high, cache=TRUE}
+x.high <- scale(as.matrix(simdata[, paste0("X", 1:200)]))
+set.seed(123)
+```
+
+### Survival Probabilities: wKM and RCAL.lin
+
+To construct the weighted KM benchmark, fit a regularized calibrated propensity
+score model and use the selected fitted values as weights.
+
+```{r wkm-high, cache=TRUE, message=FALSE}
+ps.high <- glm.regu.cv(5, nrho = 10, y = tr, x = x.high, loss = "cal")
+iw.high <- ifelse(tr == 1, 1 / ps.high$sel.fit[, 1],
+                  1 / (1 - ps.high$sel.fit[, 1]))
+
+wkm1.high <- sv.km(yc[tr == 1], yb[tr == 1], iw = iw.high[tr == 1])
+wkm0.high <- sv.km(yc[tr == 0], yb[tr == 0], iw = iw.high[tr == 0])
+```
+
+The main regularized calibrated estimator shown here is RCAL.lin. Under
+suitable sparsity conditions, it satisfies the same **doubly robust inference**
+guarantee as CAL.lin: the point estimator is consistent and the confidence
+interval is asymptotically valid if either (i) PS and CCP models are both
+correctly specified, or (ii) the CSP model is correctly specified. The variance
+estimator is nonparametrically consistent regardless of model specification.
+
+```{r rcallin-high, cache=TRUE, message=FALSE}
+rcallin1 <- sv.regu(yc, yb, tr, x.high, ploss = "cal", yloss = "gaus",
+                    eval.ti = eval.ti)
+rcallin0 <- sv.regu(yc, yb, 1 - tr, x.high, ploss = "cal", yloss = "gaus",
+                    eval.ti = eval.ti)
+```
+
+```{r surv-table-high, cache=TRUE}
+surv_high <- data.frame(
+  Time     = rep(eval.ti, 2),
+  Method   = rep(c("wKM", "RCAL.lin"), each = length(eval.ti)),
+  Estimate = round(c(
+    pick_surv(wkm1.high, eval.ti),
+    rcallin1$tab.pr[, "est"]
+  ), 3),
+  CI_95 = c(
+    make_ci(pick_surv(wkm1.high, eval.ti), pick_surv_evar(wkm1.high, eval.ti)),
+    make_ci(rcallin1$tab.pr[, "est"],      rcallin1$tab.pr[, "evar"])
+  )
+)
+print(surv_high, row.names = FALSE)
+```
+
+Setting `yloss = "ml"` in `sv.regu()` gives the logistic-OR version RCAL,
+which achieves model-assisted inference (variance consistent under correct PS)
+but not doubly robust inference.
+
+### Log Hazard-Ratio Estimation: wBP, the First Regularized Method, and RCa
+
+For the log hazard-ratio parameter, a weighted baseline can be obtained using the
+same regularized calibrated propensity-score weights.
+
+```{r wbp-high, cache=TRUE, message=FALSE}
+wbp.high <- hz.bp(yc, yb, tr, iw = iw.high)
+```
+
+The function `hz.regu(..., yloss = "gaus")` implements the first
+high-dimensional regularized calibrated method in Section 6 of Xu et al. (2026). This
+approach applies regularization at each time period and is computationally
+time-consuming in high-dimensional settings, so it is not used as the main
+runnable vignette example.
+
+The function `hz.aipw.regu(..., yloss = "gaus")` implements the second
+high-dimensional method. It returns both the weighted-only regularized
+calibrated estimator RCw (`est0`) and the augmented regularized calibrated
+estimator RCa (`est`). The RCa estimator achieves **doubly robust inference**
+for $\breve\theta_{\mathrm{wBP}}$: the point estimator is consistent and the
+confidence interval is valid if either (i) PS and CCP models are both correctly
+specified, or (ii) CSP and the combined OR model are correctly specified.
+
+```{r hz-rca-high, cache=TRUE, message=FALSE}
+out.rcaipw <- hz.aipw.regu(yc, yb, tr, x.high, ploss = "cal",
+                           yloss = "gaus")
+```
+
+```{r hz-table-high, cache=TRUE}
+hz_high <- data.frame(
+  Method = c("wBP", "RCw", "RCa"),
+  Estimate = round(c(wbp.high$est, out.rcaipw$est0, out.rcaipw$est), 4),
+  SE = round(sqrt(c(wbp.high$evar, out.rcaipw$evar0, out.rcaipw$evar)), 4),
+  CI_95 = c(
+    make_ci(wbp.high$est, wbp.high$evar),
+    make_ci(out.rcaipw$est0, out.rcaipw$evar0),
+    make_ci(out.rcaipw$est, out.rcaipw$evar)
+  )
+)
+print(hz_high, row.names = FALSE)
+```
+
+
+## References
+
+Tan, Z. (2020). Regularized calibrated estimation of propensity scores with
+model misspecification and high-dimensional data. *Biometrika*, **107**,
+137--158.
+
+Tan, Z. and Sun, B. (2020). *RCAL: Regularized Calibrated Estimation*. R
+package version 2.0, available at
+<https://CRAN.R-project.org/package=RCAL>.
+
+Xu, W., Zhang, Y., Gerhard, T., and Tan, Z. (2026). Re-examining and
+calibrating weighted survival analysis for causal inference.
+<https://arxiv.org/abs/2605.15702>

@@ -1,0 +1,58 @@
+name: Build Windows R package binary
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+
+jobs:
+  build-windows-binary:
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up R
+        uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+
+      - name: Set up Pandoc
+        uses: r-lib/actions/setup-pandoc@v2
+
+      - name: Install package dependencies
+        uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          dependencies: 'c("Depends", "Imports", "LinkingTo", "Suggests")'
+
+      - name: Build Windows binary package
+        shell: Rscript {0}
+        run: |
+          description <- read.dcf("DESCRIPTION")
+          pkg <- description[1, "Package"]
+          version <- description[1, "Version"]
+          zip_name <- sprintf("%s_%s.zip", pkg, version)
+
+          install_args <- c("INSTALL", "--build", "--no-multiarch", ".")
+          status <- system2(Sys.which("R"), install_args)
+          if (status != 0) {
+            stop("R CMD INSTALL --build failed with status ", status)
+          }
+
+          built <- list.files(pattern = sprintf("^%s_.*[.]zip$", pkg), full.names = TRUE)
+          if (!length(built)) {
+            stop("No Windows binary zip was produced.")
+          }
+          file.copy(built[[1]], zip_name, overwrite = TRUE)
+
+      - name: Upload Windows binary package
+        uses: actions/upload-artifact@v4
+        with:
+          name: RCALSurv-windows-binary
+          path: '*.zip'
+          if-no-files-found: error
