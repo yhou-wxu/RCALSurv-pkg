@@ -74,11 +74,22 @@ jobs:
           if (!length(built)) {
             stop("No Windows binary zip was produced.")
           }
-          file.copy(built[[1]], zip_name, overwrite = TRUE)
+
+          artifact_dir <- "artifacts"
+          dir.create(artifact_dir, showWarnings = FALSE)
+          artifact_path <- file.path(artifact_dir, zip_name)
+          file.copy(built[[1]], artifact_path, overwrite = TRUE)
+
+          artifact_size <- file.info(artifact_path)$size
+          message("Built Windows binary: ", artifact_path)
+          message("Artifact size: ", artifact_size, " bytes")
+          if (is.na(artifact_size) || artifact_size < 100000) {
+            stop("The built zip is unexpectedly small: ", artifact_size, " bytes")
+          }
 
       - name: Upload Windows binary package
         uses: actions/upload-artifact@v7
         with:
           name: RCALSurv-windows-binary
-          path: '*.zip'
+          path: artifacts/*.zip
           if-no-files-found: error
