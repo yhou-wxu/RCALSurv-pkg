@@ -14,7 +14,7 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up R
         uses: r-lib/actions/setup-r@v2
@@ -38,7 +38,33 @@ jobs:
           version <- description[1, "Version"]
           zip_name <- sprintf("%s_%s.zip", pkg, version)
 
-          install_args <- c("INSTALL", "--build", "--no-multiarch", ".")
+          build_lib <- file.path(Sys.getenv("RUNNER_TEMP"), "R-library-build")
+          dir.create(build_lib, recursive = TRUE, showWarnings = FALSE)
+          .libPaths(c(build_lib, .libPaths()))
+
+          message("R executable: ", Sys.which("R"))
+          message("R version: ", R.version.string)
+          message("Library paths:")
+          print(.libPaths())
+
+          build_status <- system2(
+            Sys.which("R"),
+            c("CMD", "build", ".", "--no-build-vignettes", "--no-manual")
+          )
+          if (build_status != 0) {
+            stop("R CMD build failed with status ", build_status)
+          }
+
+          source_tarball <- sprintf("%s_%s.tar.gz", pkg, version)
+          if (!file.exists(source_tarball)) {
+            stop("Expected source tarball was not produced: ", source_tarball)
+          }
+
+          install_args <- c(
+            "CMD", "INSTALL", "--build", "--no-multiarch",
+            "-l", build_lib,
+            source_tarball
+          )
           status <- system2(Sys.which("R"), install_args)
           if (status != 0) {
             stop("R CMD INSTALL --build failed with status ", status)
@@ -51,7 +77,7 @@ jobs:
           file.copy(built[[1]], zip_name, overwrite = TRUE)
 
       - name: Upload Windows binary package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: RCALSurv-windows-binary
           path: '*.zip'
